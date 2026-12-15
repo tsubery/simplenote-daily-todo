@@ -1,0 +1,38 @@
+# simplenote-daily-todo
+
+> Nightly job that archives a Simplenote to-do note into a Homefolder tenant (https://homefolder.ai/llms.txt) as `life/todo/archive/simplenote.<YYYY-MM-DD>.txt`, then rewrites the note from the Markdown template `life/todo/template.txt`. The template is filtered for the coming day by tags in `//` comments, and yesterday's unchecked one-off tasks are carried over. It is Python 3.10+ standard library only, run daily by GitHub Actions at 3:07am America/Chicago.
+
+## Code map
+
+- [src/simplenote_daily_todo/cli.py](src/simplenote_daily_todo/cli.py): argparse commands (`run`, `preview`, `homefolder-link`, `tags`). Holds the run order, `day_ended()`, `MarketOpen` (fail-open wrapper around the calendar), logging (GitHub annotations when `GITHUB_ACTIONS=true`) and exit codes: 0 done, 1 done but the market calendar was unreachable, 2 stopped.
+- [src/simplenote_daily_todo/template.py](src/simplenote_daily_todo/template.py): pure functions. `parse()` turns text into `Line`s carrying indent and tags. `render()` filters them for a `Context`. `carry_over()` and `build_note()` produce the note and its counts.
+- [src/simplenote_daily_todo/tags.py](src/simplenote_daily_todo/tags.py): `TAGS`, the registry of tag name to predicate on `Context`. Registry order is evaluation order, so cheap tags go before ones that call an API.
+- [src/simplenote_daily_todo/simplenote.py](src/simplenote_daily_todo/simplenote.py): Simperium REST (`X-Simperium-Token`, app `chalk-bump-f49`), the same API and token as `@automattic/simplenote-mcp`. It pages the note index, gets the raw record, and POSTs the full record with a `ccid`.
+- [src/simplenote_daily_todo/homefolder.py](src/simplenote_daily_todo/homefolder.py): reads over MCP Streamable HTTP (`initialize`, then `tools/call read_document`, handling JSON or SSE replies; text arrives base64). Writes go through `PUT /v1/documents` with `If-None-Match: *` and `Final: true`. `setup_link()` builds the token approval link.
+- [src/simplenote_daily_todo/fincal.py](src/simplenote_daily_todo/fincal.py): `GET /v1/is_open?calendar=NYSE&date=…&format=bool`. It always passes the date, and answers weekends without a request.
+- [src/simplenote_daily_todo/http.py](src/simplenote_daily_todo/http.py): urllib wrapper. Retries 429/5xx and network errors with backoff and `Retry-After`. Credentials go in unredirected headers.
+- [tests/test_end_to_end.py](tests/test_end_to_end.py): runs `main()` against one local server faking Simperium, Homefolder (MCP and PUT) and FinCal. [tests/test_template.py](tests/test_template.py) covers the template rules.
+
+## Invariants
+
+- Nothing is written until the template, the single tagged note, and the new content have all been obtained. Then the snapshot is written, then the note. Any failure before the writes exits 2 with nothing changed.
+- A snapshot is never overwritten: a 412 from Homefolder means "already archived" and is kept. This is what makes reruns safe after the note was rebuilt.
+- Exactly one note outside the trash may carry the tag. Tag matching is case-insensitive, as in Simplenote.
+- The note is POSTed as the full raw record with only `content` and `modificationDate` changed, because Simperium replaces the whole record.
+- Logs never contain tokens, note text or template text. Counts, dates and tag names are fine. CI logs of public repositories are public, and a test checks this.
+- A failed market calendar keeps `market-open` items (fail open) and exits 1 after writing. A missing `FINCAL_API_KEY` when the template uses `market-open` is a configuration error and exits 2 before writing.
+- Day arithmetic is local: `TZ` must match the workflow's schedule `timezone`.
+
+## Template rules
+
+A line starting (after indentation) with `//` is a comment; `#` is left alone because the note is Markdown. Known tag words in comments (case-insensitive) accumulate until the next non-comment line, which they apply to. A near miss of a tag name logs a warning (`difflib`), and a blank line drops pending tags with a warning. Nesting is by `Line.depth`: a heading (`#` to `######` plus a space) has depth level-7, so it encloses everything up to the next heading of the same or higher level; other lines have their indentation. A dropped line drops everything nested in it. A blank line is kept only when the line after it is, so dropped groups leave no gap. Output collapses repeated blank lines and strips leading and trailing ones. Carry-over compares task text case-insensitively with collapsed whitespace against every template task, filtered or not.
+
+## Adding a tag
+
+Add a `Tag` to `TAGS` in tags.py. If it needs outside data, add a lazy callable to `Context`, and fail open where a wrong answer is cheaper than a note left unreset. Document it in the README table, which `tests/test_readme.py` checks, and add tests in test_template.py.
+
+## Developing
+
+- `PYTHONPATH=src python3 -m unittest discover -s tests` and `ruff check .`.
+- Standard library only. Python 3.10 to 3.14.
+- Comments should only say what the code can't: a constraint, a gotcha, or why the obvious approach was rejected.

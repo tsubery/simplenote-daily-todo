@@ -1,0 +1,70 @@
+# Nightly: archive yesterday's Simplenote to-do list in Homefolder, then rebuild the note
+# from the template in Homefolder for the coming day.
+#
+# Does nothing until its secrets are set, so it stays quiet in forks that don't use it.
+# Settings -> Secrets and variables -> Actions:
+#   secrets:   SIMPLENOTE_TOKEN    from `npx -y @automattic/simplenote-mcp setup` (see README.md)
+#              HOMEFOLDER_ORIGIN   e.g. https://you.homefolder.ai
+#              HOMEFOLDER_TOKEN    approve one with the link under "Homefolder" in README.md
+#              FINCAL_API_KEY      from https://fincalapi.com, needed only if the template uses market-open
+#   variables: SIMPLENOTE_TAG      optional, tag of the note to rebuild (default daily-todo)
+#              HOMEFOLDER_FOLDER   optional, folder holding template.txt (default life/todo)
+# The origin is a secret rather than a variable so that logs mask it: it names your account.
+# GitHub pauses scheduled workflows after 60 days without commits to a public repository;
+# re-enable it from the Actions tab when that happens.
+name: Daily
+
+on:
+  schedule:
+    # 3:07am rather than 3:00, when GitHub's queue is busiest. Change TZ below with it.
+    - cron: "7 3 * * *"
+      timezone: America/Chicago
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Read everything, write nothing
+        type: boolean
+        default: false
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # A job-level `if:` can't read secrets, so the steps check this instead.
+    env:
+      ENABLED: ${{ secrets.SIMPLENOTE_TOKEN != '' && secrets.HOMEFOLDER_TOKEN != '' }}
+    steps:
+      - name: Not configured
+        if: env.ENABLED != 'true'
+        run: echo "::notice::Off until the SIMPLENOTE_TOKEN and HOMEFOLDER_TOKEN secrets are set (see README.md)."
+      - uses: actions/checkout@v5
+        if: env.ENABLED == 'true'
+      - uses: actions/setup-python@v6
+        if: env.ENABLED == 'true'
+        with:
+          python-version: "3.13"
+      - name: Archive and rebuild
+        if: env.ENABLED == 'true'
+        env:
+          SIMPLENOTE_TOKEN: ${{ secrets.SIMPLENOTE_TOKEN }}
+          HOMEFOLDER_ORIGIN: ${{ secrets.HOMEFOLDER_ORIGIN }}
+          HOMEFOLDER_TOKEN: ${{ secrets.HOMEFOLDER_TOKEN }}
+          FINCAL_API_KEY: ${{ secrets.FINCAL_API_KEY }}
+          SIMPLENOTE_TAG: ${{ vars.SIMPLENOTE_TAG }}
+          HOMEFOLDER_FOLDER: ${{ vars.HOMEFOLDER_FOLDER }}
+          # Decides which day the snapshot is named after; keep it equal to the schedule's timezone.
+          TZ: America/Chicago
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          if [ "$DRY_RUN" = true ]; then
+            args+=(--dry-run)
+          fi
+          PYTHONPATH=src python -m simplenote_daily_todo run "${args[@]}"

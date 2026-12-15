@@ -1,0 +1,24 @@
+// Lines starting with // are comments and never reach the note.
+// A tag in a comment applies to the next line: a heading's whole section,
+// or any other line with everything indented under it.
+# Today
+
+- [ ] Exercise
+- [ ] Vitamins
+
+// weekday-only
+## Work
+- [ ] Plan the day
+- [ ] Inbox zero
+
+// market-open
+## Markets
+- [ ] Check positions before the open
+- [ ] Review limit orders
+
+## Errands
+- [ ] Groceries
+// The bank is closed on weekends.
+// weekday-only
+- [ ] Call the bank
+  - [ ] Bring ID

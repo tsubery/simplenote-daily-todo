@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "simplenote-daily-todo"
+dynamic = ["version"]
+description = "A daily Simplenote to-do list built from a template in Homefolder, with yesterday's list archived"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = []
+keywords = ["simplenote", "todo", "checklist", "homefolder", "personal-data", "github-actions"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Programming Language :: Python :: 3",
+    "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://github.com/tsubery/simplenote-daily-todo"
+Issues = "https://github.com/tsubery/simplenote-daily-todo/issues"
+
+[project.scripts]
+simplenote-daily-todo = "simplenote_daily_todo.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "simplenote_daily_todo.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
