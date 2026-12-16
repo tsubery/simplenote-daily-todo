@@ -44,7 +44,7 @@ jobs:
       - name: Not configured
         if: env.ENABLED != 'true'
         run: echo "::notice::Off until the SIMPLENOTE_TOKEN and HOMEFOLDER_TOKEN secrets are set (see README.md)."
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         if: env.ENABLED == 'true'
       - uses: actions/setup-python@v7
         if: env.ENABLED == 'true'
