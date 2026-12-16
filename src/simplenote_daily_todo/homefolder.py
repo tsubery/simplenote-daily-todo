@@ -22,7 +22,8 @@ SETUP_REQUEST_NAME = "Simplenote daily todo"
 # "Write" in Homefolder terms: create adds a document, update replaces one.
 GRANT_OPERATIONS = ["list", "read", "create", "update"]
 MAX_SETUP_REQUEST_CHARS = 6000
-MCP_PROTOCOL_VERSION = "2025-06-18"
+# Homefolder serves only this version, and fails initialize for any other rather than negotiating down.
+MCP_PROTOCOL_VERSION = "2025-11-25"
 
 
 class HomefolderError(Exception):
@@ -51,6 +52,7 @@ class Homefolder:
         self.setup_url = setup_url
         self._credentials = {"Authorization": f"Bearer {token}"}
         self._session: str | None = None
+        self._protocol: str | None = None
         self._next_id = 1
 
     def read_text(self, folder: str, filename: str) -> str | None:
@@ -112,18 +114,17 @@ class Homefolder:
             },
         })
         self._session = resp.headers.get("mcp-session-id")
-        self._result(resp)
+        self._protocol = self._result(resp).get("protocolVersion") or MCP_PROTOCOL_VERSION
         self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     def _rpc(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         return self._result(self._post({"jsonrpc": "2.0", "id": self._take_id(), "method": method, "params": params}))
 
     def _post(self, message: dict[str, Any]) -> Response:
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream",
-            "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
-        }
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        # The spec sends the negotiated version only after initialize.
+        if self._protocol:
+            headers["MCP-Protocol-Version"] = self._protocol
         if self._session:
             headers["mcp-session-id"] = self._session
         try:

@@ -19,6 +19,7 @@ HF_TOKEN = "test-hf-token"
 FINCAL_KEY = "test-fincal-key"
 APP = "/1/chalk-bump-f49"
 SESSION = "session-1"
+MCP_VERSION = "2025-11-25"
 NOTE_ID = "note-1"
 
 TEMPLATE = """Today
@@ -99,15 +100,23 @@ class FakeServer(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != f"Bearer {HF_TOKEN}":
             return self.reply(401, b"")
         assert "text/event-stream" in self.headers["Accept"]
+        # Like Homefolder's MCP transport: one supported version, enforced on the header and on initialize.
+        version = self.headers.get("MCP-Protocol-Version")
+        if version is not None and version != MCP_VERSION:
+            return self.reply(400, f"Unsupported MCP-Protocol-Version: {version}".encode())
         if message["method"] == "initialize":
+            assert version is None, "the version header comes after initialize"
+            if message["params"]["protocolVersion"] != MCP_VERSION:
+                error = {"code": -32602, "message": "Unsupported protocol version"}
+                return self.json({"jsonrpc": "2.0", "id": message["id"], "error": error})
             self.send_response(200)
             self.send_header("mcp-session-id", SESSION)
-            body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": {"protocolVersion": "2025-06-18"}})
+            body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": {"protocolVersion": MCP_VERSION}})
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             return self.wfile.write(body.encode())
-        assert self.headers["mcp-session-id"] == SESSION
+        assert self.headers["mcp-session-id"] == SESSION and version == MCP_VERSION
         if message["method"] == "notifications/initialized":
             return self.reply(202, b"")
         args = message["params"]["arguments"]
