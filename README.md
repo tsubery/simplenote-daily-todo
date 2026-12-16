@@ -139,12 +139,6 @@ Optional variables: `SIMPLENOTE_TAG` (default `daily-todo`) and `HOMEFOLDER_FOLD
 - **Exit codes:** `0` means done. `1` means done, but the market calendar was unreachable. `2` means stopped:
   with no template, not exactly one tagged note, or a rejected token, nothing was written.
 
-## Moving from simplenote-daily-reset
-
-Disable the old repository's workflow. Its tag was `daily-reset`, so if it still runs, it finds no note
-and fails without touching your list. Move your note's `# Daily` items into the template, then retag the
-note `daily-todo`. Your existing `SIMPLENOTE_TOKEN` secret works as is.
-
 ## Development
 
 ```sh
