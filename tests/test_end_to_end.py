@@ -264,7 +264,7 @@ class EndToEndTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"HOMEFOLDER_TOKEN": "wrong"}):
             code, _ = self.run_cli("--day", "2026-12-20")
         self.assertEqual(code, 2)
-        self.assertIn("dashboard/permissions/request?request=template.", self.log)
+        self.assertIn("dashboard/permissions/request?name=", self.log)
 
     def test_rejected_simplenote_token(self):
         with mock.patch.dict(os.environ, {"SIMPLENOTE_TOKEN": "wrong"}):

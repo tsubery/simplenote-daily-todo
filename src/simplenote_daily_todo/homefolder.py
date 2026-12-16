@@ -7,7 +7,7 @@ import base64
 import json
 import logging
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from . import __version__
 from .http import HttpError, Response, request
@@ -38,12 +38,13 @@ def setup_link(base_origin: str, folder: str) -> str:
     """Link where the owner approves this tool's token. Exact grants with create make
     Homefolder create both folders on approval, so the tool never configures any."""
     folder = folder.strip("/")
-    grants = [{"folder": f, "scope": "exact", "operations": GRANT_OPERATIONS} for f in (folder, archive_folder(folder))]
-    payload = json.dumps({"name": SETUP_REQUEST_NAME, "grants": grants}, separators=(",", ":"))
-    value = "template." + base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=")
-    if len(value) > MAX_SETUP_REQUEST_CHARS:
-        raise ValueError(f"setup request is {len(value)} characters; Homefolder accepts {MAX_SETUP_REQUEST_CHARS}")
-    return f"{base_origin.rstrip('/')}/dashboard/permissions/request?request={value}"
+    details = [{"type": "homefolder_folder", "folder": f, "actions": GRANT_OPERATIONS}
+               for f in (folder, archive_folder(folder))]
+    query = urlencode({"name": SETUP_REQUEST_NAME,
+                       "authorization_details": json.dumps(details, separators=(",", ":"))})
+    if len(query) > MAX_SETUP_REQUEST_CHARS:
+        raise ValueError(f"setup request is {len(query)} characters; Homefolder accepts {MAX_SETUP_REQUEST_CHARS}")
+    return f"{base_origin.rstrip('/')}/dashboard/permissions/request?{query}"
 
 
 class Homefolder:
