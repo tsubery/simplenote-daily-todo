@@ -1,5 +1,5 @@
-"""Homefolder (https://homefolder.ai/llms.txt): reads the template over MCP, the only
-way Homefolder serves documents, and archives snapshots with its HTTP API."""
+"""Homefolder (https://homefolder.ai/llms.txt): reads the template over MCP
+and archives snapshots with HTTP PUT."""
 
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ DEFAULT_FOLDER = "life/todo"
 TEMPLATE_FILENAME = "template.txt"
 SOURCE_ID = "simplenote-daily-todo"
 SETUP_REQUEST_NAME = "Simplenote daily todo"
-# "Write" in Homefolder terms: create adds a document, update replaces one.
-GRANT_OPERATIONS = ["list", "read", "create", "update"]
+# PUT requires modify, plus create when the file is missing.
+GRANT_OPERATIONS = ["list", "read", "create", "modify"]
 MAX_SETUP_REQUEST_CHARS = 6000
 # Homefolder serves only this version, and fails initialize for any other rather than negotiating down.
 MCP_PROTOCOL_VERSION = "2025-11-25"

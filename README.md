@@ -95,8 +95,9 @@ Choose the API provider and complete the email-code login. Copy the `token` valu
 
 ### 2. Homefolder
 
-1. **[Approve a token for simplenote-daily-todo](https://homefolder.ai/dashboard/permissions/request?name=Simplenote+daily+todo&authorization_details=%5B%7B%22type%22%3A%22homefolder_folder%22%2C%22folder%22%3A%22life%2Ftodo%22%2C%22actions%22%3A%5B%22list%22%2C%22read%22%2C%22create%22%2C%22update%22%5D%7D%2C%7B%22type%22%3A%22homefolder_folder%22%2C%22folder%22%3A%22life%2Ftodo%2Farchive%22%2C%22actions%22%3A%5B%22list%22%2C%22read%22%2C%22create%22%2C%22update%22%5D%7D%5D)**.
-   It asks to list, read, create and update in `life/todo` and `life/todo/archive`, and nothing else.
+1. **[Approve a token for simplenote-daily-todo](https://homefolder.ai/dashboard/permissions/request?name=Simplenote+daily+todo&authorization_details=%5B%7B%22type%22%3A%22homefolder_folder%22%2C%22folder%22%3A%22life%2Ftodo%22%2C%22actions%22%3A%5B%22list%22%2C%22read%22%2C%22create%22%2C%22modify%22%5D%7D%2C%7B%22type%22%3A%22homefolder_folder%22%2C%22folder%22%3A%22life%2Ftodo%2Farchive%22%2C%22actions%22%3A%5B%22list%22%2C%22read%22%2C%22create%22%2C%22modify%22%5D%7D%5D)**.
+   It requests `list`, `read`, `create` and `modify` only on `life/todo` and `life/todo/archive`.
+   Modify allows replacing, finalizing or deleting provisional documents. Archived snapshots are final.
    Approving it creates both folders and shows the token once.
 2. Upload your template, starting from [examples/template.txt](examples/template.txt) if you like:
 
