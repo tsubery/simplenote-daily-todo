@@ -22,6 +22,17 @@ history ("how often did I exercise in November?") or edit tomorrow's template, w
 - **Easy to hack on:** End-to-end tests against fake Simplenote, Homefolder and market-calendar APIs, and an
   [llms.txt](llms.txt) that gets your coding assistant up to speed.
 
+## Quick start
+
+Preview what the list would look like on a given day, offline, with the example template:
+
+```sh
+pip install git+https://github.com/tsubery/simplenote-daily-todo
+simplenote-daily-todo preview examples/template.txt --date tomorrow --market-open no
+```
+
+The nightly job needs the [setup](#setup) below.
+
 ## The template
 
 ```markdown
@@ -128,7 +139,18 @@ Optional variables: `SIMPLENOTE_TAG` (default `daily-todo`) and `HOMEFOLDER_FOLD
 [`daily.yml`](.github/workflows/daily.yml) runs at 3:07am America/Chicago. To use another timezone, change both
 `timezone:` and `TZ` in it. Test with **Actions → Daily → Run workflow**, first with *dry run* ticked.
 
-## How a run works
+## Output
+
+```
+life/todo/template.txt                      # you write it; read every run
+life/todo/archive/simplenote.2026-12-15.txt # one per day, final (immutable)
+```
+
+Snapshots hold the note exactly as Simplenote had it: Markdown with `- [x]` for checked tasks.
+[`schemas/datasets.json`](schemas/datasets.json) describes both files (folder, name pattern, finality) for tools
+and LLMs that read the archive without running anything.
+
+## Behaviour
 
 - **Dates:** The run archives the day that ended 12 hours ago and builds the list for the day after. At 3am
   that means yesterday's list is archived and today's list is built. `run --day YYYY-MM-DD` picks the day explicitly.
@@ -143,12 +165,19 @@ Optional variables: `SIMPLENOTE_TAG` (default `daily-todo`) and `HOMEFOLDER_FOLD
 ## Development
 
 ```sh
-PYTHONPATH=src python3 -m unittest discover -s tests -v
+pip install -e '.[test,coverage,lint]'
+python -m unittest discover -s tests
+coverage run -m unittest discover -s tests && coverage report   # CI fails below 85% branch coverage
 ruff check .
 ```
 
-`run --dry-run --print` reads your real note and template and prints the new list without writing anything.
-`--debug` logs every request, but never tokens or note text.
+The end-to-end tests run the CLI against one local server faking Simplenote, Homefolder and the market
+calendar. `run --dry-run --print` reads your real note and template and prints the new list without
+writing anything. `--debug` logs every request, but never tokens or note text. CI runs lint, then the tests on Python 3.15 against the installed package with the coverage
+gate; Dependabot keeps the pinned tools and actions current. `schemas/` is generated: after changing what
+is written, run `PYTHONPATH=src python3 tools/generate_schemas.py`, and the tests check the end-to-end
+output against it. [llms.txt](llms.txt) maps the code, its invariants and its output for coding
+assistants, and is useful to people too.
 
 ## License
 

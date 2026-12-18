@@ -144,7 +144,9 @@ class FakeServer(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-class EndToEndTest(unittest.TestCase):
+class EndToEndCase(unittest.TestCase):
+    """The fake servers and CLI runner, without tests, so other modules can reuse them."""
+
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeServer)
         srv = self.server
@@ -187,6 +189,8 @@ class EndToEndTest(unittest.TestCase):
     def note(self):
         return self.server.notes[NOTE_ID]
 
+
+class EndToEndTest(EndToEndCase):
     def test_archives_then_rebuilds_for_the_next_day(self):
         code, stdout = self.run_cli("--day", "2026-12-20")
         self.assertEqual(code, 0, self.log)

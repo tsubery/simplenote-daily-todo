@@ -19,6 +19,13 @@ classifiers = [
     "Topic :: Utilities",
 ]
 
+[project.optional-dependencies]
+# Pinned so CI is reproducible; Dependabot keeps them current.
+test = ["jsonschema==4.26.0"]
+# Separate from test: coverage needs Python 3.11+, and the tests still run locally on 3.10.
+coverage = ["coverage==7.18.0"]
+lint = ["ruff==0.17.8"]
+
 [project.urls]
 Homepage = "https://github.com/tsubery/simplenote-daily-todo"
 Issues = "https://github.com/tsubery/simplenote-daily-todo/issues"
@@ -38,3 +45,13 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.coverage.run]
+branch = true
+source_pkgs = ["simplenote_daily_todo"]
+omit = ["*/__main__.py"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+skip_covered = true

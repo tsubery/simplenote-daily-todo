@@ -1,0 +1,45 @@
+{
+  "manifest_version": 1,
+  "exporter": "simplenote-daily-todo",
+  "source": "simplenote",
+  "description": "Archives a Simplenote to-do note in Homefolder once a day and rebuilds it from a template kept next to the archive. Writes only to Homefolder.",
+  "homefolder": {
+    "default_prefix": "life/todo",
+    "folder_template": "{prefix}/{folder}"
+  },
+  "local": null,
+  "final_values": {
+    "never": "provisional; the owner edits it",
+    "on_write": "created final (immutable); a rerun keeps the first version"
+  },
+  "datasets": [
+    {
+      "id": "archive",
+      "selection": "archive",
+      "folder": "archive",
+      "direction": "output",
+      "kind": "daily",
+      "description": "The to-do note as it stood at the end of a day, exactly as Simplenote holds it (Markdown, `- [x]` for checked tasks). Created once per day and never replaced.",
+      "media_type": "text/plain",
+      "filename_pattern": "{source}.{date:YYYY-MM-DD}.txt",
+      "filename_regex": "^simplenote\\.\\d{4}-\\d{2}-\\d{2}\\.txt$",
+      "example_filename": "simplenote.2026-12-15.txt",
+      "final": "on_write",
+      "schema": null
+    },
+    {
+      "id": "template",
+      "selection": "template",
+      "folder": "",
+      "direction": "input",
+      "kind": "config",
+      "description": "The Markdown template the note is rebuilt from every day. `//` comment lines carry tags that decide which lines apply to a day; see the README's template rules.",
+      "media_type": "text/plain",
+      "filename_pattern": "template.txt",
+      "filename_regex": "^template\\.txt$",
+      "example_filename": "template.txt",
+      "final": "never",
+      "schema": null
+    }
+  ]
+}

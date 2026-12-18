@@ -5,3 +5,5 @@ dist/
 .venv/
 .ruff_cache/
 /template.txt
+.coverage
+htmlcov/

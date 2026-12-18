@@ -10,6 +10,7 @@ rebuild the note from a template for the coming day.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import sys
@@ -31,6 +32,7 @@ from .homefolder import (
     setup_link,
 )
 from .http import HttpError
+from .manifest import manifest, snapshot_filename
 from .simplenote import DEFAULT_BASE_URL as SIMPLENOTE_BASE_URL
 from .simplenote import Simplenote, SimplenoteError
 from .tags import TAGS, Context
@@ -39,7 +41,6 @@ from .template import build_note, parse
 log = logging.getLogger("simplenote_daily_todo")
 
 DEFAULT_TAG = "daily-todo"
-SNAPSHOT_PREFIX = "simplenote."
 
 
 class Stop(Exception):
@@ -50,7 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     configure_logging(args.debug)
     log.debug("simplenote-daily-todo %s on Python %s", __version__, sys.version.split()[0])
-    commands = {"run": run, "preview": preview, "homefolder-link": print_link, "tags": print_tags}
+    commands = {"run": run, "preview": preview, "homefolder-link": print_link, "tags": print_tags,
+                "datasets": print_datasets}
     try:
         return commands[args.command](args)
     except (Stop, HomefolderError, SimplenoteError) as e:
@@ -101,7 +103,7 @@ def run(args: argparse.Namespace) -> int:
         log.info("Dry run: nothing written")
         return 1 if market.failed else 0
 
-    snapshot = f"{SNAPSHOT_PREFIX}{day}.txt"
+    snapshot = snapshot_filename(day.isoformat())
     if previous.strip():
         status = homefolder.create_final(archive_folder(args.folder), snapshot, previous)
         log.info("Snapshot %s: %s", snapshot, "already archived, kept" if status == "exists" else status)
@@ -132,6 +134,17 @@ def preview(args: argparse.Namespace) -> int:
     log.info("%s %s: %d line(s) from the template, %d left out, %d unchecked task(s) carried over",
              args.date.strftime("%a"), args.date, note.kept, note.dropped, note.carried)
     return 1 if market.failed else 0
+
+
+def print_datasets(args: argparse.Namespace) -> int:
+    m = manifest()
+    if args.json:
+        print(json.dumps(m, indent=2, ensure_ascii=False))
+        return 0
+    width = max(len(e["id"]) for e in m["datasets"])
+    for e in m["datasets"]:
+        print(f"{e['id']:<{width}}  {e['direction']:<6}  {e['description']}")
+    return 0
 
 
 def print_link(args: argparse.Namespace) -> int:
@@ -283,6 +296,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     commands.add_parser("homefolder-link", parents=[common, homefolder],
                         help="print the link that creates the Homefolder folders and token for run")
     commands.add_parser("tags", parents=[common], help="list the tags a template may use")
+    listing = commands.add_parser("datasets", parents=[common], help="list the files read and written in Homefolder",
+                                  description="List the files this tool reads and writes, or print their manifest "
+                                              "(committed as schemas/datasets.json) with --json.")
+    listing.add_argument("--json", action="store_true",
+                         help="print the manifest: folders, file name patterns and finality")
     return p.parse_args(argv)
 
 
