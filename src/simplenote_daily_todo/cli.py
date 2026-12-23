@@ -19,16 +19,18 @@ import zoneinfo
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import __version__
+from . import __version__, inbox
 from .fincal import DEFAULT_BASE_URL as FINCAL_BASE_URL
 from .fincal import MarketCalendar
 from .homefolder import (
     DEFAULT_BASE_ORIGIN,
     DEFAULT_FOLDER,
     TEMPLATE_FILENAME,
+    AccessError,
     Homefolder,
     HomefolderError,
     archive_folder,
+    inbox_folder,
     setup_link,
 )
 from .http import HttpError
@@ -84,6 +86,16 @@ def run(args: argparse.Namespace) -> int:
     if template.uses("market-open") and market.calendar is None:
         raise Stop("The template uses market-open: set FINCAL_API_KEY (https://fincalapi.com); nothing changed.")
 
+    # A problem with the inbox never costs the day's list: it is reported and fails the run at the end.
+    problems: list[str] = []
+    try:
+        tasks = inbox.parse(homefolder.read_all(inbox_folder(args.folder)))
+        if tasks.invalid:
+            problems.append(f"{tasks.invalid} inbox document(s) aren't valid tasks and were skipped")
+    except AccessError as e:
+        tasks = inbox.Inbox()
+        problems.append(f"The inbox was skipped. {e}")
+
     simplenote = Simplenote(simplenote_token, args.simplenote_base_url)
     ids = simplenote.tagged(args.tag)
     if len(ids) != 1:
@@ -91,17 +103,18 @@ def run(args: argparse.Namespace) -> int:
                    f"nothing changed.")
     record = simplenote.get(ids[0])
     previous = record.get("content", "")
-    note = build_note(template, previous, Context(target, market))
+    note = build_note(template, previous, Context(target, market), tasks.new_tasks)
     if not note.content.strip():
         raise Stop(f"The template leaves nothing for {target}; refusing to empty the note.")
     # Counts only: CI logs are public in a public repository, so task text never goes to the log.
-    log.info("List for %s %s: %d line(s) from the template, %d left out, %d unchecked task(s) carried over",
-             target.strftime("%a"), target, note.kept, note.dropped, note.carried)
+    log.info("List for %s %s: %d line(s) from the template, %d left out, %d unchecked task(s) carried over, "
+             "%d added from the inbox",
+             target.strftime("%a"), target, note.kept, note.dropped, note.carried, note.added)
     if args.print:
         sys.stdout.write(note.content)
     if args.dry_run:
         log.info("Dry run: nothing written")
-        return 1 if market.failed else 0
+        return finish(market, problems)
 
     snapshot = snapshot_filename(day.isoformat())
     if previous.strip():
@@ -114,10 +127,29 @@ def run(args: argparse.Namespace) -> int:
     else:
         simplenote.set_content(ids[0], record, note.content)
         log.info("Note updated")
+    # After the note: a crash in between adds a task again rather than losing it.
+    failed = 0
+    for item in tasks.pending:
+        try:
+            homefolder.finalize(inbox_folder(args.folder), item.filename, item.revision)
+        except (HomefolderError, HttpError, urllib.error.URLError, OSError) as e:
+            # The type only: an error's text can hold the file name, which may describe the task.
+            log.debug("Marking an inbox task delivered failed: %s", type(e).__name__)
+            failed += 1
+    if tasks.pending:
+        log.info("Inbox: %d of %d task(s) marked delivered", len(tasks.pending) - failed, len(tasks.pending))
+    if failed:
+        problems.append(f"{failed} inbox task(s) are on the list but couldn't be marked delivered, "
+                        f"so the next run adds them again unless they are still unchecked")
+    return finish(market, problems)
+
+
+def finish(market: MarketOpen, problems: list[str]) -> int:
     if market.failed:
-        log.error("market-open items were kept because the market calendar couldn't be reached")
-        return 1
-    return 0
+        problems = [*problems, "market-open items were kept because the market calendar couldn't be reached"]
+    for problem in problems:
+        log.error("%s", problem)
+    return 1 if problems else 0
 
 
 def preview(args: argparse.Namespace) -> int:
@@ -264,7 +296,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         "run", parents=[common, homefolder, fincal],
         help="snapshot the note to Homefolder, then rebuild it from the template",
         description="Saves the tagged note as <folder>/archive/simplenote.<day>.txt, then replaces it with the "
-                    "template filtered for the next day, plus unchecked tasks the template doesn't have. "
+                    "template filtered for the next day, unchecked tasks the template doesn't have, and new tasks "
+                    "from <folder>/inbox. "
                     "Needs SIMPLENOTE_TOKEN, HOMEFOLDER_ORIGIN, HOMEFOLDER_TOKEN, and FINCAL_API_KEY when the "
                     "template uses market-open.",
     )

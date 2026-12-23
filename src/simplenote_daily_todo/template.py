@@ -1,5 +1,5 @@
 """The to-do template: `//` comments carry tags, lines are kept or dropped for a day,
-and yesterday's unchecked one-off tasks are carried over to the new list.
+yesterday's unchecked tasks from the phone are carried over, and inbox tasks are added.
 """
 
 from __future__ import annotations
@@ -7,6 +7,7 @@ from __future__ import annotations
 import difflib
 import logging
 import re
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
 from .tags import TAGS, Context
@@ -18,6 +19,8 @@ WORD = re.compile(r"[\w-]+")
 HEADING = re.compile(r"^(#{1,6})(?:\s|$)")
 # Not `#`, which starts a Markdown heading in the note.
 COMMENT = "//"
+# Above the tasks that don't come from the template.
+ONE_OFF_HEADING = "## One-off"
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,7 @@ class Note:
     kept: int
     dropped: int
     carried: int
+    added: int = 0
 
 
 def parse(text: str) -> Template:
@@ -131,24 +135,30 @@ def carry_over(previous: str, template: Template) -> list[list[str]]:
     return blocks
 
 
-def build_note(template: Template, previous: str, ctx: Context) -> Note:
+def build_note(template: Template, previous: str, ctx: Context,
+               new_tasks: Callable[[Collection[str]], list[str]] = lambda listed: []) -> Note:
+    """`new_tasks` gets the keys already on the list and returns the texts to add to it."""
     lines, dropped = render(template, ctx)
     kept = sum(1 for line in lines if line)
     blocks = carry_over(previous, template)
-    if blocks:
-        lines.append("")
-        for block in blocks:
-            lines.extend(block)
+    carried = [line for block in blocks for line in block]
+    listed = {key for key in map(task_key, lines + carried) if key}
+    added = [f"- [ ] {text}" for text in new_tasks(listed)]
+    assert all(TASK.match(line) for line in added), "every added line is a task"
+    if carried or added:
+        lines += ["", ONE_OFF_HEADING, *carried, *added]
     lines = _tidy(lines)
     content = "\n".join(lines) + "\n" if lines else ""
-    return Note(content, kept=kept, dropped=dropped, carried=len(blocks))
+    return Note(content, kept=kept, dropped=dropped, carried=len(blocks), added=len(added))
 
 
 def task_key(line: str) -> str | None:
     match = TASK.match(line)
-    if not match:
-        return None
-    return " ".join(match.group(2).split()).casefold() or None
+    return text_key(match.group(2)) if match else None
+
+
+def text_key(text: str) -> str | None:
+    return " ".join(text.split()).casefold() or None
 
 
 def _indent(line: str) -> int:

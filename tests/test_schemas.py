@@ -8,6 +8,7 @@ import sys
 import unittest
 from pathlib import Path
 
+from jsonschema import Draft202012Validator, FormatChecker
 from schema_check import check_docs, check_manifest, check_written, load
 from test_end_to_end import EndToEndCase
 
@@ -51,10 +52,18 @@ class WrittenFilesTest(EndToEndCase):
         self.assertEqual({"archive"}, check_written(self, written, prefix=DEFAULT_FOLDER))
 
     def test_the_template_it_reads_is_the_manifest_input(self):
-        template = next(e for e in load("datasets.json")["datasets"] if e["direction"] == "input")
+        template = next(e for e in load("datasets.json")["datasets"] if e["id"] == "template")
         self.assertIn((DEFAULT_FOLDER + "/" + template["folder"]).rstrip("/"), {f for f, _ in self.server.docs})
         self.assertIn(template["example_filename"], {n for _, n in self.server.docs})
 
+    def test_a_delivered_inbox_task_matches_its_schema(self):
+        self.server.inbox = {"cashback.robinhood.0001.json": {"content": {"text": "Claim cashback"}, "final": False}}
+        code, _ = self.run_cli()
+        self.assertEqual(code, 0, self.log)
+        validator = Draft202012Validator(load("inbox.schema.json"), format_checker=FormatChecker())
+        for content in ({"text": "Claim cashback"}, self.server.inbox["cashback.robinhood.0001.json"]["content"]):
+            self.assertEqual([], list(validator.iter_errors(content)))
+        self.assertTrue(list(validator.iter_errors({"text": " "})))
 
 
 class DocsTest(unittest.TestCase):

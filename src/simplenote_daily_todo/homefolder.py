@@ -1,5 +1,5 @@
-"""Homefolder (https://homefolder.ai/llms.txt): reads the template over MCP
-and archives snapshots with HTTP PUT."""
+"""Homefolder (https://homefolder.ai/llms.txt): reads the template and the inbox over MCP,
+marks inbox tasks delivered, and archives snapshots with HTTP PUT."""
 
 from __future__ import annotations
 
@@ -21,6 +21,8 @@ SOURCE_ID = "simplenote-daily-todo"
 SETUP_REQUEST_NAME = "Simplenote daily todo"
 # PUT requires modify, plus create when the file is missing.
 GRANT_OPERATIONS = ["list", "read", "create", "modify"]
+# Others write the tasks; this tool only reads them and marks them delivered.
+INBOX_OPERATIONS = ["list", "read", "modify"]
 MAX_SETUP_REQUEST_CHARS = 6000
 # Homefolder serves only this version, and fails initialize for any other rather than negotiating down.
 MCP_PROTOCOL_VERSION = "2025-11-25"
@@ -30,16 +32,25 @@ class HomefolderError(Exception):
     pass
 
 
+class AccessError(HomefolderError):
+    """The token is valid but lacks a permission."""
+
+
 def archive_folder(folder: str) -> str:
     return f"{folder.strip('/')}/archive"
 
 
+def inbox_folder(folder: str) -> str:
+    return f"{folder.strip('/')}/inbox"
+
+
 def setup_link(base_origin: str, folder: str) -> str:
-    """Link where the owner approves this tool's token. Exact grants with create make
-    Homefolder create both folders on approval, so the tool never configures any."""
+    """Link where the owner approves this tool's token. Homefolder creates the folders
+    on approval, so the tool never configures any."""
     folder = folder.strip("/")
-    details = [{"type": "homefolder_folder", "folder": f, "actions": GRANT_OPERATIONS}
-               for f in (folder, archive_folder(folder))]
+    details = [{"type": "homefolder_folder", "folder": f, "actions": actions}
+               for f, actions in ((folder, GRANT_OPERATIONS), (archive_folder(folder), GRANT_OPERATIONS),
+                                  (inbox_folder(folder), INBOX_OPERATIONS))]
     query = urlencode({"name": SETUP_REQUEST_NAME,
                        "authorization_details": json.dumps(details, separators=(",", ":"))})
     if len(query) > MAX_SETUP_REQUEST_CHARS:
@@ -67,6 +78,29 @@ class Homefolder:
         if isinstance(content, str):
             return content
         raise HomefolderError(f"{folder}/{filename} is JSON, not a text file")
+
+    def read_all(self, folder: str) -> list[dict[str, Any]]:
+        """Every document in the folder with its content, revision and final flag; none if it doesn't exist."""
+        documents: list[dict[str, Any]] = []
+        cursor = None
+        while True:
+            arguments = {"folder": folder, "include_metadata": True, **({"cursor": cursor} if cursor else {})}
+            page = self._tool("read_documents", arguments)
+            if page is None:
+                return documents
+            documents += page["documents"]
+            following = page.get("next_cursor")
+            assert following is None or following != cursor, "the cursor advances"
+            if not following:
+                return documents
+            cursor = following
+
+    def finalize(self, folder: str, filename: str, revision: str) -> None:
+        """Makes a provisional document immutable."""
+        result = self._tool("finalize_document", {"folder": folder, "filename": filename,
+                                                  "expected_revision": revision})
+        if result is None:
+            raise HomefolderError("The document is gone")
 
     def create_final(self, folder: str, filename: str, text: str) -> str:
         """Creates an immutable text document. Returns "created", or "exists" when one is already
@@ -100,8 +134,9 @@ class Homefolder:
             if code == "not_found":
                 return None
             if code == "forbidden":
-                problem = f"The Homefolder token may not read '{arguments['folder']}'"
-                raise HomefolderError(self._access_message(problem))
+                access = "change" if name == "finalize_document" else "read"
+                problem = f"The Homefolder token may not {access} '{arguments['folder']}'"
+                raise AccessError(self._access_message(problem))
             raise HomefolderError(f"Homefolder {name} failed: {code or structured}")
         return structured
 

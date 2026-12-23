@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Inbox task",
+  "description": "A one-off task for the next to-do list.",
+  "type": "object",
+  "required": [
+    "text"
+  ],
+  "properties": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "The task, without a checkbox. Shown on one line."
+    }
+  }
+}

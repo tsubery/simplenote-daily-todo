@@ -10,6 +10,7 @@
   "local": null,
   "final_values": {
     "never": "provisional; the owner edits it",
+    "on_delivery": "provisional until the task is on a list, then final (immutable)",
     "on_write": "created final (immutable); a rerun keeps the first version"
   },
   "datasets": [
@@ -40,6 +41,20 @@
       "example_filename": "template.txt",
       "final": "never",
       "schema": null
+    },
+    {
+      "id": "inbox",
+      "selection": "inbox",
+      "folder": "inbox",
+      "direction": "input",
+      "kind": "entity",
+      "description": "One-off tasks written by other tools, one per file. Each is put on the next list and then made final. Any .json name works; a stable <source>.<id>.json makes a writer's retries harmless.",
+      "media_type": "application/json",
+      "filename_pattern": "{source}.{id}.json",
+      "filename_regex": "^[^/]+\\.json$",
+      "example_filename": "cashback.robinhood.0001.json",
+      "final": "on_delivery",
+      "schema": "inbox.schema.json"
     }
   ]
 }

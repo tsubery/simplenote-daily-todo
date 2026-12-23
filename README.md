@@ -10,7 +10,8 @@ Every night at 3am a GitHub Actions job:
    `life/todo/archive/simplenote.2026-12-15.txt`: a plain-text diary of what you checked off, one file per day.
 2. **Rebuilds** the note from `life/todo/template.txt`, keeping only what applies to the new day.
    Weekday chores skip weekends and trading tasks skip market holidays.
-3. **Carries over** the one-off tasks you added on your phone and haven't checked yet.
+3. **Carries over** the tasks you added on your phone and haven't checked yet.
+4. **Adds one-off tasks** that other tools dropped into `life/todo/inbox`.
 
 Your list lives in plain files you own. Any assistant or app you give a Homefolder token to can read your
 history ("how often did I exercise in November?") or edit tomorrow's template, without access to anything else.
@@ -79,7 +80,7 @@ get an email but still get a fresh list. Tags live in [`tags.py`](src/simplenote
 rule is one entry.
 
 **Carry-over:** An unchecked task in yesterday's note whose text isn't anywhere in the template is added to the
-end of the new note with its indented lines. Template tasks never carry over, even ones filtered out today.
+end of the new note, under `## One-off`, with its indented lines. Template tasks never carry over, even ones filtered out today.
 Checked tasks are dropped. The archived snapshot keeps them.
 
 Try a template locally before uploading it:
@@ -88,6 +89,21 @@ Try a template locally before uploading it:
 simplenote-daily-todo preview template.txt --date 2026-12-19 --market-open no
 simplenote-daily-todo preview template.txt --date tomorrow --previous yesterday.txt   # FINCAL_API_KEY for market-open
 ```
+
+## The inbox
+
+Any tool with `create` on `life/todo/inbox` can put a task on the next list: a phone automation, a script or an
+assistant. It doesn't need to be able to read your list. A task is one JSON file:
+
+- **Carry-over:** The task goes under the `## One-off` heading and carries over until you check it, like one you typed.
+- **Delivery:** Once the task is on the list, its file becomes final (immutable) and isn't read again. Files are never
+  deleted.
+- **Names:** Any `.json` name works. A stable `<source>.<id>.json` makes it safe for the writer to retry.
+- **Repeats:** A task whose text is already on the list isn't added twice.
+- **Problems:** An inbox the token can't read, or an invalid file, never blocks the daily list. The run fails after
+  updating the note, so you get an email.
+
+Leave `final` off when writing a task: a final file counts as already delivered.
 
 ## Setup
 
@@ -106,10 +122,11 @@ Choose the API provider and complete the email-code login. Copy the `token` valu
 
 ### 2. Homefolder
 
-1. **[Approve a token for simplenote-daily-todo](https://homefolder.ai/dashboard/permissions/request?name=Simplenote+daily+todo&authorization_details=%5B%7B%22type%22%3A%22homefolder_folder%22%2C%22folder%22%3A%22life%2Ftodo%22%2C%22actions%22%3A%5B%22list%22%2C%22read%22%2C%22create%22%2C%22modify%22%5D%7D%2C%7B%22type%22%3A%22homefolder_folder%22%2C%22folder%22%3A%22life%2Ftodo%2Farchive%22%2C%22actions%22%3A%5B%22list%22%2C%22read%22%2C%22create%22%2C%22modify%22%5D%7D%5D)**.
-   It requests `list`, `read`, `create` and `modify` only on `life/todo` and `life/todo/archive`.
+1. **[Approve a token for simplenote-daily-todo](https://homefolder.ai/dashboard/permissions/request?name=Simplenote+daily+todo&authorization_details=%5B%7B%22type%22%3A%22homefolder_folder%22%2C%22folder%22%3A%22life%2Ftodo%22%2C%22actions%22%3A%5B%22list%22%2C%22read%22%2C%22create%22%2C%22modify%22%5D%7D%2C%7B%22type%22%3A%22homefolder_folder%22%2C%22folder%22%3A%22life%2Ftodo%2Farchive%22%2C%22actions%22%3A%5B%22list%22%2C%22read%22%2C%22create%22%2C%22modify%22%5D%7D%2C%7B%22type%22%3A%22homefolder_folder%22%2C%22folder%22%3A%22life%2Ftodo%2Finbox%22%2C%22actions%22%3A%5B%22list%22%2C%22read%22%2C%22modify%22%5D%7D%5D)**.
+   It requests `list`, `read`, `create` and `modify` only on `life/todo` and `life/todo/archive`, and `list`,
+   `read` and `modify` on `life/todo/inbox`.
    Modify allows replacing, finalizing or deleting provisional documents. Archived snapshots are final.
-   Approving it creates both folders and shows the token once.
+   Approving it creates the folders and shows the token once.
 2. Upload your template, starting from [examples/template.txt](examples/template.txt) if you like:
 
    ```sh
@@ -143,11 +160,12 @@ Optional variables: `SIMPLENOTE_TAG` (default `daily-todo`) and `HOMEFOLDER_FOLD
 
 ```
 life/todo/template.txt                      # you write it; read every run
+life/todo/inbox/phone.passport.json         # other tools write it; final once it was on a list
 life/todo/archive/simplenote.2026-12-15.txt # one per day, final (immutable)
 ```
 
 Snapshots hold the note exactly as Simplenote had it: Markdown with `- [x]` for checked tasks.
-[`schemas/datasets.json`](schemas/datasets.json) describes both files (folder, name pattern, finality) for tools
+[`schemas/datasets.json`](schemas/datasets.json) describes these files (folder, name pattern, finality) for tools
 and LLMs that read the archive without running anything.
 
 ## Behaviour
@@ -155,11 +173,12 @@ and LLMs that read the archive without running anything.
 - **Dates:** The run archives the day that ended 12 hours ago and builds the list for the day after. At 3am
   that means yesterday's list is archived and today's list is built. `run --day YYYY-MM-DD` picks the day explicitly.
 - **Order:** The run reads the template, finds the note and computes the new list before writing anything.
-  The snapshot is written first, then the note.
+  The snapshot is written first, then the note, then inbox tasks are marked delivered.
 - **Reruns:** The snapshot is created with `If-None-Match: *` and `Final: true`. A rerun keeps the first
   snapshot rather than archiving an already rebuilt list, and an unchanged note isn't written again.
 - **Note fields:** Note fields the tool doesn't use (pinned, markdown, sharing) are preserved.
-- **Exit codes:** `0` means done. `1` means done, but the market calendar was unreachable. `2` means stopped:
+- **Exit codes:** `0` means done. `1` means the note is updated, but the market calendar was
+  unreachable or something was wrong with the inbox. `2` means stopped:
   with no template, not exactly one tagged note, or a rejected token, nothing was written.
 
 ## Development

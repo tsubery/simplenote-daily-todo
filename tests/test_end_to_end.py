@@ -119,7 +119,13 @@ class FakeServer(BaseHTTPRequestHandler):
         assert self.headers["mcp-session-id"] == SESSION and version == MCP_VERSION
         if message["method"] == "notifications/initialized":
             return self.reply(202, b"")
-        args = message["params"]["arguments"]
+        name, args = message["params"]["name"], message["params"]["arguments"]
+        if name in ("read_documents", "finalize_document"):
+            assert args["folder"] == "life/todo/inbox"
+            result = self.inbox_tool(name, args)
+            event = "data: " + json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result})
+            return self.reply(200, (event + "\n\n").encode(), "text/event-stream")
+        assert name == "read_document"
         doc = srv.docs.get((args["folder"], args["filename"]))
         if doc is None:
             result = {"isError": True, "structuredContent": {"error": "not_found"}, "content": []}
@@ -129,6 +135,32 @@ class FakeServer(BaseHTTPRequestHandler):
         # Answered as an event stream, the other form Streamable HTTP allows.
         event = "event: message\ndata: " + json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result})
         self.reply(200, (event + "\n\n").encode(), "text/event-stream")
+
+    def inbox_tool(self, name, args):
+        """srv.inbox maps a filename to {"content", "final"}; None means the folder doesn't exist."""
+        srv = self.server
+
+        def failed(code):
+            return {"isError": True, "structuredContent": {"error": code}, "content": []}
+
+        if srv.inbox_forbidden == name:
+            return failed("forbidden")
+        if srv.inbox is None:
+            return failed("not_found")
+        if name == "read_documents":
+            assert args["include_metadata"] is True
+            # One document per page, to exercise the exclusive filename cursor.
+            names = [n for n in sorted(srv.inbox) if n > args.get("cursor", "")]
+            page = [{"filename": n, "revision": f"rev-{n}", **srv.inbox[n]} for n in names[:1]]
+            return {"structuredContent": {"documents": page, "next_cursor": names[0] if len(names) > 1 else None}}
+        doc = srv.inbox[args["filename"]]
+        assert srv.posts, "a task is marked delivered only after the note is written"
+        if doc["final"]:
+            return failed("final")
+        if args["expected_revision"] != f"rev-{args['filename']}":
+            return failed("revision_conflict")
+        doc["final"] = True
+        return {"structuredContent": {"status": "finalized"}}
 
     def simperium_authorized(self):
         return self.headers.get("X-Simperium-Token") == SIMPLENOTE_TOKEN
@@ -152,6 +184,7 @@ class EndToEndCase(unittest.TestCase):
         srv = self.server
         srv.requests, srv.fincal_dates, srv.posts = [], [], 0
         srv.fincal_down = False
+        srv.inbox, srv.inbox_forbidden = None, None
         srv.holidays = {"2026-12-25"}
         srv.docs = {("life/todo", "template.txt"): TEMPLATE}
         srv.notes = {
@@ -197,7 +230,8 @@ class EndToEndTest(EndToEndCase):
         self.assertEqual(stdout, "")
         self.assertEqual(self.server.docs[("life/todo/archive", "simplenote.2026-12-20.txt")], YESTERDAY)
         self.assertEqual(self.note["content"],
-                         "Today\n- [ ] Exercise\nWork\n  - [ ] Plan the day\n- [ ] Check positions\n\n- [ ] Buy milk\n")
+                         "Today\n- [ ] Exercise\nWork\n  - [ ] Plan the day\n- [ ] Check positions\n\n"
+                         "## One-off\n- [ ] Buy milk\n")
         self.assertEqual(self.server.fincal_dates, ["2026-12-21"])
         # Fields the tool doesn't model survive the rewrite.
         self.assertEqual(self.note["systemTags"], ["markdown", "pinned"])
@@ -206,10 +240,11 @@ class EndToEndTest(EndToEndCase):
 
     def test_weekend_and_holiday_filtering(self):
         self.run_cli("--day", "2026-12-18")
-        self.assertEqual(self.note["content"], "Today\n- [ ] Exercise\n\n- [ ] Buy milk\n")
+        self.assertEqual(self.note["content"], "Today\n- [ ] Exercise\n\n## One-off\n- [ ] Buy milk\n")
         self.assertEqual(self.server.fincal_dates, [])
         self.run_cli("--day", "2026-12-24")
-        self.assertEqual(self.note["content"], "Today\n- [ ] Exercise\nWork\n  - [ ] Plan the day\n\n- [ ] Buy milk\n")
+        self.assertEqual(self.note["content"],
+                         "Today\n- [ ] Exercise\nWork\n  - [ ] Plan the day\n\n## One-off\n- [ ] Buy milk\n")
         self.assertEqual(self.server.fincal_dates, ["2026-12-25"])
 
     def test_rerun_keeps_the_first_snapshot_and_leaves_the_note_alone(self):
@@ -288,6 +323,102 @@ class EndToEndTest(EndToEndCase):
             main(["run", "--day", "2026-12-20"])
         self.assertIn("::warning::Could not ask FinCal", stderr.getvalue())
         self.assertIn("::error::market-open items were kept", stderr.getvalue())
+
+
+class InboxTest(EndToEndCase):
+    BASE = "Today\n- [ ] Exercise\nWork\n  - [ ] Plan the day\n- [ ] Check positions\n\n## One-off\n"
+
+    def put(self, name, text, **more):
+        if self.server.inbox is None:
+            self.server.inbox = {}
+        self.server.inbox[name] = {"content": {"text": text, **more}, "final": False}
+
+    def test_a_task_carries_over_until_it_is_checked(self):
+        self.put("cashback.1.json", "Claim  cashback\n(100)", source="cashback")
+        self.put("phone.1.json", "Renew passport")
+        code, _ = self.run_cli("--day", "2026-12-20")
+        self.assertEqual(code, 0, self.log)
+        listed = self.BASE + "- [ ] Buy milk\n- [ ] Claim cashback (100)\n- [ ] Renew passport\n"
+        self.assertEqual(self.note["content"], listed)
+        self.assertEqual(self.server.inbox["cashback.1.json"], {
+            "final": True, "content": {"text": "Claim  cashback\n(100)", "source": "cashback"}})
+        self.assertIn("1 unchecked task(s) carried over, 2 added from the inbox", self.log)
+        self.assertIn("2 of 2 task(s) marked delivered", self.log)
+
+        checked = listed.replace("[ ] Claim", "[x] Claim")
+        self.note["content"] = checked
+        code, _ = self.run_cli("--day", "2026-12-21")
+        self.assertEqual(code, 0, self.log)
+        self.assertEqual(self.server.docs[("life/todo/archive", "simplenote.2026-12-21.txt")], checked)
+        self.assertEqual(self.note["content"], self.BASE + "- [ ] Buy milk\n- [ ] Renew passport\n")
+        self.assertIn("2 unchecked task(s) carried over, 0 added", self.log)
+
+    def test_no_heading_without_one_off_tasks(self):
+        self.note["content"] = self.BASE + "- [x] Buy milk\n"
+        self.run_cli("--day", "2026-12-20")
+        self.assertNotIn("One-off", self.note["content"])
+
+    def test_rerun_leaves_the_note_alone(self):
+        self.put("a.json", "Renew passport")
+        self.run_cli("--day", "2026-12-20")
+        rebuilt = self.note["content"]
+        code, _ = self.run_cli("--day", "2026-12-20")
+        self.assertEqual((code, self.note["content"], self.server.posts), (0, rebuilt, 1))
+
+    def test_same_text_is_listed_once_and_every_copy_is_delivered(self):
+        for name, text in (("a.json", "buy MILK"), ("b.json", "Exercise"), ("c.json", "Pay"), ("d.json", "pay")):
+            self.put(name, text)
+        self.run_cli("--day", "2026-12-20")
+        self.assertEqual(self.note["content"], self.BASE + "- [ ] Buy milk\n- [ ] Pay\n")
+        self.assertTrue(all(doc["final"] for doc in self.server.inbox.values()))
+
+    def test_the_same_text_can_come_back_in_a_later_task(self):
+        self.put("a.json", "Claim cashback")
+        self.run_cli("--day", "2026-12-20")
+        self.put("b.json", "Claim cashback")
+        self.run_cli("--day", "2026-12-21")
+        self.assertEqual(self.note["content"].count("Claim cashback"), 1)
+
+    def test_invalid_documents_are_skipped_and_fail_the_run_after_writing(self):
+        self.put("secret-name.json", "  ")
+        self.server.inbox["list.json"] = {"content": ["x"], "final": False}
+        self.server.inbox["opaque.json"] = {"final": False}
+        self.server.inbox["delivered.json"] = {"content": {"text": "Old task"}, "final": True}
+        self.put("good.json", "Renew passport")
+        code, _ = self.run_cli("--day", "2026-12-20", "--debug")
+        self.assertEqual(code, 1)
+        self.assertIn("- [ ] Renew passport", self.note["content"])
+        self.assertIn("3 inbox document(s) aren't valid tasks", self.log)
+        self.assertNotIn("Old task", self.note["content"])
+        for secret in ("secret-name", "Old task", "Renew passport"):
+            self.assertNotIn(secret, self.log)
+
+    def test_a_token_without_inbox_access_still_gets_the_list(self):
+        self.put("a.json", "Renew passport")
+        self.server.inbox_forbidden = "read_documents"
+        code, _ = self.run_cli("--day", "2026-12-20")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.note["content"], self.BASE + "- [ ] Buy milk\n")
+        self.assertIn("may not read 'life/todo/inbox'", self.log)
+
+    def test_failed_delivery_is_retried_without_listing_the_task_twice(self):
+        self.put("a.json", "Renew passport")
+        self.server.inbox_forbidden = "finalize_document"
+        code, _ = self.run_cli("--day", "2026-12-20")
+        self.assertEqual(code, 1)
+        self.assertIn("couldn't be marked delivered", self.log)
+        self.server.inbox_forbidden = None
+        code, _ = self.run_cli("--day", "2026-12-21")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.note["content"].count("Renew passport"), 1)
+        self.assertTrue(self.server.inbox["a.json"]["final"])
+
+    def test_dry_run_delivers_nothing(self):
+        self.put("a.json", "Renew passport")
+        code, stdout = self.run_cli("--day", "2026-12-20", "--dry-run", "--print")
+        self.assertEqual(code, 0)
+        self.assertIn("- [ ] Renew passport", stdout)
+        self.assertFalse(self.server.inbox["a.json"]["final"])
 
 
 if __name__ == "__main__":

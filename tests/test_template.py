@@ -106,7 +106,8 @@ class CarryOverTest(unittest.TestCase):
     def test_unchecked_one_off_tasks_carry_with_their_children(self):
         previous = "Today\n- [x] Exercise\n- [ ] Buy milk\n  - [x] check fridge\n  note\n- [x] Done thing\n"
         self.assertEqual(note_for(self.TEMPLATE, MONDAY, previous),
-                         "Today\n- [ ] Exercise\n- [ ] Work\n\n- [ ] Buy milk\n  - [x] check fridge\n  note\n")
+                         "Today\n- [ ] Exercise\n- [ ] Work\n\n"
+                         "## One-off\n- [ ] Buy milk\n  - [x] check fridge\n  note\n")
 
     def test_template_tasks_never_carry_even_when_filtered_out_today(self):
         previous = "- [ ] Exercise\n- [ ] work  \n"
