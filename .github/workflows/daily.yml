@@ -15,10 +15,10 @@
 name: Daily
 
 on:
-  schedule:
-    # 3:07am rather than 3:00, when GitHub's queue is busiest. Change TZ below with it.
-    - cron: "7 3 * * *"
-      timezone: America/Chicago
+  # schedule:
+  #   # 3:07am rather than 3:00, when GitHub's queue is busiest. Change TZ below with it.
+  #   - cron: "7 3 * * *"
+  #     timezone: America/Chicago
   workflow_dispatch:
     inputs:
       dry_run:
